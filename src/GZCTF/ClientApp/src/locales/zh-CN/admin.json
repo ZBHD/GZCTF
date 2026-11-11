@@ -601,7 +601,8 @@
       "info": "信息编辑",
       "notices": "比赛公告",
       "review": "队伍审核",
-      "writeups": "Writeups"
+      "writeups": "Writeups",
+      "anticheat": "反作弊"
     },
     "instances": "实例管理",
     "logs": "系统日志",

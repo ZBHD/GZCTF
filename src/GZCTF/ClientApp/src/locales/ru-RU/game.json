@@ -228,6 +228,7 @@
     "challenge": "Задания",
     "monitor": {
       "cheatinfo": "Читеры",
+      "anticheat": "Античит",
       "events": "События",
       "index": "Монитор",
       "submissions": "Флаги",

@@ -1,4 +1,5 @@
-﻿using System.Threading.Channels;
+using System.Threading.Channels;
+using GZCTF.AntiCheat;
 using GZCTF.Repositories.Interface;
 using GZCTF.Services.Cache;
 using Microsoft.EntityFrameworkCore;
@@ -106,6 +107,17 @@ public class FlagChecker(
                 try
                 {
                     var (type, ans) = await instanceRepository.VerifyAnswer(item, token);
+
+                    // 反作弊检测：判题之后、写事件之前。任何异常都不影响判题结果。
+                    try
+                    {
+                        var antiCheat = scope.ServiceProvider.GetRequiredService<AcDetector>();
+                        await antiCheat.InspectAsync(item, (int)ans, token);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogError(ex, "[AntiCheat] inspect failed for {SubmissionId}", item.Id);
+                    }
 
                     switch (ans)
                     {

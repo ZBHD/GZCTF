@@ -228,6 +228,7 @@
     "challenge": "문제",
     "monitor": {
       "cheatinfo": "부정행위",
+      "anticheat": "부정행위 감지",
       "events": "이벤트",
       "index": "모니터링",
       "submissions": "제출",

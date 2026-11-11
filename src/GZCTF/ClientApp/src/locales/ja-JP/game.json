@@ -228,6 +228,7 @@
     "challenge": "チャレンジ",
     "monitor": {
       "cheatinfo": "不正行為",
+      "anticheat": "チート対策",
       "events": "イベント監視",
       "index": "ゲーム監視",
       "submissions": "提出物",

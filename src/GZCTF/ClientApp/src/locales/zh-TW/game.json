@@ -228,6 +228,7 @@
     "challenge": "比賽題目",
     "monitor": {
       "cheatinfo": "作弊信息",
+      "anticheat": "反作弊",
       "events": "事件監控",
       "index": "比賽監控",
       "submissions": "提交記錄",

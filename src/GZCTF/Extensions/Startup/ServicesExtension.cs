@@ -1,4 +1,5 @@
 using System.Net.Mime;
+using GZCTF.AntiCheat;
 using GZCTF.Middlewares;
 using GZCTF.Models.Internal;
 using GZCTF.Repositories;
@@ -95,6 +96,9 @@ internal static class ServicesExtension
             builder.Services.AddHostedService<CacheMaker>();
             builder.Services.AddHostedService<FlagChecker>();
             builder.Services.AddHostedService<CronJobService>();
+
+            // 反作弊模块（自定义）
+            builder.Services.AddAntiCheat();
         }
 
         internal void AddWebServices()

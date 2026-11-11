@@ -1,9 +1,10 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Mime;
 using System.Security.Claims;
 using System.Threading.Channels;
+using GZCTF.AntiCheat;
 using GZCTF.Middlewares;
 using GZCTF.Models;
 using GZCTF.Models.Internal;
@@ -944,7 +945,26 @@ public class GameController(
 
         var attempts = await submissionRepository.CountSubmissions(context.Participation!.Id, challengeId, token);
 
+        await RecordAntiCheatInteraction(id, context.Participation!.Id, challengeId, "challenge_view", token);
+
         return Ok(ChallengeDetailModel.FromInstance(instance, attempts, scoreboardChallenge));
+    }
+
+    /// <summary>
+    /// 反作弊埋点：失败静默，不影响业务
+    /// </summary>
+    private async Task RecordAntiCheatInteraction(int gameId, int participationId, int challengeId, string kind,
+        CancellationToken token)
+    {
+        try
+        {
+            var detector = HttpContext.RequestServices.GetRequiredService<AcDetector>();
+            await detector.RecordInteractionAsync(gameId, participationId, challengeId, kind, token: token);
+        }
+        catch
+        {
+            // ignored
+        }
     }
 
     /// <summary>
@@ -1239,6 +1259,8 @@ public class GameController(
 
             await containerRepository.DestroyContainer(instance.Container, token);
         }
+
+        await RecordAntiCheatInteraction(id, context.Participation!.Id, challengeId, "container_start", token);
 
         return await gameInstanceRepository.CreateContainer(instance, context.Participation!.Team, context.User!,
                 context.Game!, token) switch

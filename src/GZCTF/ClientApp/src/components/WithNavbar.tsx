@@ -3,6 +3,7 @@ import React, { FC, useState } from 'react'
 import { AppFooter } from '@Components/AppFooter'
 import { AppHeader } from '@Components/AppHeader'
 import { AppNavbar } from '@Components/AppNavbar'
+import { GlobalAntiCheatAlert } from '@Components/admin/anticheat/GlobalAntiCheatAlert'
 import { CustomColorModal } from '@Components/CustomColorModal'
 import { IconHeader } from '@Components/IconHeader'
 import { Watermark } from '@Components/Watermark'
@@ -78,6 +79,7 @@ export const WithNavBar: FC<WithNavBarProps> = ({
                 {children}
               </Box>
               <CustomColorModal opened={colorModalOpened} onClose={() => setColorModalOpened(false)} />
+              <GlobalAntiCheatAlert />
             </Stack>
             {withFooter && <AppFooter />}
           </AppShell.Main>

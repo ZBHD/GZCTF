@@ -7,6 +7,7 @@ import duration from 'dayjs/plugin/duration'
 import React, { FC, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
+import { AntiCheatGuard } from '@Components/AntiCheatGuard'
 import { GameProgress } from '@Components/GameProgress'
 import { IconTabs } from '@Components/IconTabs'
 import { RequireRole } from '@Components/WithRole'
@@ -185,7 +186,7 @@ export const WithGameTab: FC<React.PropsWithChildren> = ({ children }) => {
           )
         }
       />
-      {children}
+      <AntiCheatGuard gameId={numId}>{children}</AntiCheatGuard>
     </Stack>
   )
 }

@@ -945,21 +945,45 @@ public class GameController(
 
         var attempts = await submissionRepository.CountSubmissions(context.Participation!.Id, challengeId, token);
 
-        await RecordAntiCheatInteraction(id, context.Participation!.Id, challengeId, "challenge_view", token);
+        await RecordAntiCheatInteraction(id, context.Participation!.Id, challengeId, "challenge_view",
+            context.User?.Id, token);
 
         return Ok(ChallengeDetailModel.FromInstance(instance, attempts, scoreboardChallenge));
+    }
+
+    /// <summary>
+    /// 查询当前参赛队伍的反作弊风控隔离状态
+    /// </summary>
+    [RequireUser]
+    [HttpGet("{id:int}/AntiCheatStatus")]
+    [ProducesResponseType(typeof(AcQuarantineStatus), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAntiCheatStatus([FromRoute] int id, CancellationToken token)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null)
+            return Ok(new AcQuarantineStatus { Quarantined = false });
+
+        var part = await participationRepository.GetParticipation(user.Id, id, token);
+        if (part is null)
+            return Ok(new AcQuarantineStatus { Quarantined = false });
+
+        var quarantine = HttpContext.RequestServices.GetRequiredService<AcQuarantineService>();
+        return Ok(await quarantine.GetTeamStatusAsync(id, part.TeamId, token));
     }
 
     /// <summary>
     /// 反作弊埋点：失败静默，不影响业务
     /// </summary>
     private async Task RecordAntiCheatInteraction(int gameId, int participationId, int challengeId, string kind,
-        CancellationToken token)
+        Guid? userId, CancellationToken token)
     {
         try
         {
             var detector = HttpContext.RequestServices.GetRequiredService<AcDetector>();
-            await detector.RecordInteractionAsync(gameId, participationId, challengeId, kind, token: token);
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+            var ua = HttpContext.Request.Headers.UserAgent.ToString();
+            await detector.RecordInteractionAsync(gameId, participationId, challengeId, kind, userId, ip, ua,
+                token: token);
         }
         catch
         {
@@ -1001,6 +1025,15 @@ public class GameController(
 
         if (context.Result is not null)
             return context.Result;
+
+        // 反作弊提交限速检查（真正执行 limits.* 配置并在超限时推送小弹窗提醒）
+        var acDetector = HttpContext.RequestServices.GetRequiredService<AcDetector>();
+        var limitCheck = await acDetector.CheckSubmitLimitAsync(id, context.Participation!.Id, challengeId,
+            context.Participation!.TeamId, context.User!.Id, token);
+        if (!limitCheck.Allowed)
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new RequestResponse(limitCheck.Message ?? "提交过于频繁，请稍后再试",
+                    StatusCodes.Status429TooManyRequests));
 
         const int maxRetries = 3;
         for (var retry = 0; retry < maxRetries; retry++)
@@ -1051,6 +1084,10 @@ public class GameController(
             {
                 submission = await submissionRepository.AddSubmission(submission, token);
                 await transaction.CommitAsync(token);
+
+                await acDetector.RecordSubmissionMetaAsync(submission,
+                    HttpContext.Connection.RemoteIpAddress?.ToString(),
+                    HttpContext.Request.Headers.UserAgent.ToString(), token);
 
                 await channelWriter.WriteAsync(submission, token);
                 return Ok(submission.Id);
@@ -1260,7 +1297,8 @@ public class GameController(
             await containerRepository.DestroyContainer(instance.Container, token);
         }
 
-        await RecordAntiCheatInteraction(id, context.Participation!.Id, challengeId, "container_start", token);
+        await RecordAntiCheatInteraction(id, context.Participation!.Id, challengeId, "container_start",
+            context.User?.Id, token);
 
         return await gameInstanceRepository.CreateContainer(instance, context.Participation!.Team, context.User!,
                 context.Game!, token) switch
@@ -1419,6 +1457,22 @@ public class GameController(
         if (part.Status != ParticipationStatus.Accepted)
             return res.WithResult(
                 BadRequest(new RequestResponse(localizer[nameof(Resources.Program.Game_ParticipationNotAccepted)])));
+
+        // 反作弊风控隔离态强拦截：返回 403 并附带标准错误码，前端据此切换全屏拦截页
+        var acQuarantine = HttpContext.RequestServices.GetRequiredService<AcQuarantineService>();
+        var qStatus = await acQuarantine.GetTeamStatusAsync(res.Game.Id, part.TeamId, token);
+        if (qStatus.Quarantined)
+        {
+            return res.WithResult(StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                code = "ANTICHEAT_UNDER_REVIEW",
+                title = "您的队伍已被反作弊系统检测异常，当前比赛操作已暂停，请等待工作人员核查处理。",
+                alertId = qStatus.AlertId,
+                rule = qStatus.Rule,
+                triggeredAt = qStatus.TriggeredAt,
+                contactHint = qStatus.ContactHint
+            }));
+        }
 
         if (DateTimeOffset.UtcNow < res.Game.StartTimeUtc)
             return res.WithResult(

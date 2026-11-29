@@ -1,6 +1,7 @@
-﻿using System.Net;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GZCTF.AntiCheat;
 using GZCTF.Models.Internal;
 using GZCTF.Models.Request.Account;
 using GZCTF.Models.Request.Admin;
@@ -65,6 +66,9 @@ namespace GZCTF.Utils;
 [JsonSerializable(typeof(ApiToken))]
 [JsonSerializable(typeof(ApiTokenResponse))]
 [JsonSerializable(typeof(ApiToken[]))]
+[JsonSerializable(typeof(AcAlertPushDto))]
+[JsonSerializable(typeof(AcQuarantinePushDto))]
+[JsonSerializable(typeof(AcWarningPushDto))]
 internal sealed partial class AppJsonSerializerContext : JsonSerializerContext;
 
 public class DateTimeOffsetJsonConverter : JsonConverter<DateTimeOffset>

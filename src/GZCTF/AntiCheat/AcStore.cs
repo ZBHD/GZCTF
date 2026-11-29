@@ -38,7 +38,9 @@ public sealed class AcStore(AppDbContext context)
         var raw = await cmd.ExecuteScalarAsync(token);
         if (raw is null or DBNull)
             return default;
-        return (T)Convert.ChangeType(raw, typeof(T));
+        // Nullable<T> cannot be passed directly to Convert.ChangeType; convert to the underlying type.
+        var targetType = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+        return (T)Convert.ChangeType(raw, targetType);
     }
 
     public async Task<List<T>> QueryAsync<T>(string sql, Func<NpgsqlDataReader, T> map, CancellationToken token,
@@ -78,6 +80,36 @@ public sealed class AcSettings(IServiceScopeFactory factory)
 
         public int Int(string key, int fallback) =>
             Values.TryGetValue(key, out var node) && node is JsonValue v && v.TryGetValue<int>(out var i) ? i : fallback;
+
+        public string String(string key, string fallback = "") =>
+            Values.TryGetValue(key, out var node) && node is JsonValue v && v.TryGetValue<string>(out var s)
+                ? s
+                : fallback;
+
+        public HashSet<string> StringSet(string key, IEnumerable<string>? fallback = null)
+        {
+            if (Values.TryGetValue(key, out var node))
+            {
+                if (node is JsonArray arr)
+                {
+                    var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var item in arr)
+                        if (item is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s))
+                            set.Add(s.Trim());
+                    return set;
+                }
+
+                if (node is JsonValue sv && sv.TryGetValue<string>(out var raw))
+                {
+                    return raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                }
+            }
+
+            return fallback is null
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : fallback.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
     }
 
     private Snapshot _snapshot = Snapshot.Empty;

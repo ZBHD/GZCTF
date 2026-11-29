@@ -1,8 +1,10 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
+using GZCTF.AntiCheat;
 using GZCTF.Middlewares;
 using GZCTF.Repositories.Interface;
 using GZCTF.Storage.Interface;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Localization;
@@ -63,6 +65,26 @@ public class AssetsController(
 
         var stream = await storage.OpenReadAsync(path, token);
         var etag = new EntityTagHeaderValue($"\"{hash[8..16]}\"");
+
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            try
+            {
+                var userManager = HttpContext.RequestServices.GetRequiredService<UserManager<UserInfo>>();
+                var user = await userManager.GetUserAsync(User);
+                if (user is not null)
+                {
+                    var detector = HttpContext.RequestServices.GetRequiredService<AcDetector>();
+                    await detector.RecordAttachmentDownloadByHashAsync(user.Id, hash,
+                        HttpContext.Connection.RemoteIpAddress?.ToString(),
+                        HttpContext.Request.Headers.UserAgent.ToString(), token);
+                }
+            }
+            catch
+            {
+                // ignored
+            }
+        }
 
         return File(stream, contentType, filename, blob.LastModificationTime, etag);
     }

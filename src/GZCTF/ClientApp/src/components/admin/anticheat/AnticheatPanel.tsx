@@ -319,6 +319,19 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
     setSelectedIds([])
   }, [level, state, rulesFilter, debouncedQ, sort])
 
+  useEffect(() => {
+    const onRaised = (e: Event) => {
+      const detail = (e as CustomEvent<{ gameId?: number }>).detail
+      if (!detail?.gameId || detail.gameId === gameId) mutate()
+    }
+    window.addEventListener('ac:alert-raised', onRaised)
+    return () => window.removeEventListener('ac:alert-raised', onRaised)
+  }, [gameId, mutate])
+
+  const notifyAlertsChanged = () => {
+    window.dispatchEvent(new CustomEvent('ac:alerts-changed'))
+  }
+
   const ruleCounts = useMemo(() => {
     const map: Record<string, number> = {}
     ;(stats?.byRule ?? []).forEach((r: any) => {
@@ -365,7 +378,37 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
       return
     }
     showNotification({ color: 'teal', title: '已认领案件', message: `#AC-${row.id} 已由 ${(r.data as any)?.ackBy} 接管` })
+    notifyAlertsChanged()
     await mutate()
+  }
+
+  const quickAction = async (row: AcAlert, act: 'release' | 'ignore') => {
+    setBusy(true)
+    try {
+      const r = await reqJson('POST', `/api/admin/anticheat/alerts/${row.id}/handle`, {
+        action: act,
+        reason: act === 'release' ? '快捷放行隔离' : '快捷忽略归档',
+      })
+      if (!r.ok) {
+        showNotification({ color: 'red', title: '操作失败', message: (r.data as any)?.message ?? `HTTP ${r.status}` })
+        return
+      }
+      showNotification({
+        color: 'teal',
+        title: act === 'release' ? '已放行隔离' : '已忽略归档',
+        message: (r.data as any)?.resolution ?? '操作已生效',
+        autoClose: 5000,
+      })
+      setLogs((prev) => {
+        const next = { ...prev }
+        delete next[row.id]
+        return next
+      })
+      notifyAlertsChanged()
+      await mutate()
+    } finally {
+      setBusy(false)
+    }
   }
 
   const openHandle = (row: AcAlert, presetAction?: string, presetUsers?: string[]) => {
@@ -412,6 +455,7 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
         })
         setSelectedIds([])
         close()
+        notifyAlertsChanged()
         await mutate()
         return
       }
@@ -442,6 +486,7 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
         delete next[picked.id]
         return next
       })
+      notifyAlertsChanged()
       await mutate()
     } finally {
       setBusy(false)
@@ -470,6 +515,7 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
         delete next[row.id]
         return next
       })
+      notifyAlertsChanged()
       await mutate()
     } finally {
       setBusy(false)
@@ -868,15 +914,30 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
                                         </Tooltip>
                                       )}
                                       {row.quarantined ? (
-                                        <Button
-                                          size="compact-xs"
-                                          color="teal"
-                                          variant="light"
-                                          onClick={() => openHandle(row, 'release')}
-                                        >
-                                          放行
-                                        </Button>
-                                      ) : null}
+                                        <Tooltip label="一键解除风控隔离，恢复队伍比赛操作">
+                                          <Button
+                                            size="compact-xs"
+                                            color="teal"
+                                            variant="light"
+                                            loading={busy}
+                                            onClick={() => quickAction(row, 'release')}
+                                          >
+                                            放行
+                                          </Button>
+                                        </Tooltip>
+                                      ) : (
+                                        <Tooltip label="一键忽略并归档该告警">
+                                          <Button
+                                            size="compact-xs"
+                                            color="gray"
+                                            variant="subtle"
+                                            loading={busy}
+                                            onClick={() => quickAction(row, 'ignore')}
+                                          >
+                                            忽略
+                                          </Button>
+                                        </Tooltip>
+                                      )}
                                       <Button
                                         size="compact-xs"
                                         color={levelColor(row.level)}
@@ -1089,6 +1150,55 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
                                               </ScrollArea>
                                             </Grid.Col>
                                           </Grid>
+
+                                          {Array.isArray(detail.alert?.evidences) &&
+                                            (detail.alert.evidences as Record<string, unknown>[]).length > 1 && (
+                                              <div>
+                                                <SectionTitle
+                                                  icon={mdiShieldAlertOutline}
+                                                  text={`历史多次命中证据链（共 ${(detail.alert.evidences as Record<string, unknown>[]).length} 条）`}
+                                                />
+                                                <ScrollArea mah={180} offsetScrollbars>
+                                                  <Table fz="xs" highlightOnHover>
+                                                    <Table.Thead>
+                                                      <Table.Tr>
+                                                        <Table.Th w="7.5rem">命中时间</Table.Th>
+                                                        <Table.Th w="9rem">账号 / IP</Table.Th>
+                                                        <Table.Th>证据详情</Table.Th>
+                                                      </Table.Tr>
+                                                    </Table.Thead>
+                                                    <Table.Tbody>
+                                                      {(detail.alert.evidences as Record<string, unknown>[]).map((ev, idx) => (
+                                                        <Table.Tr key={idx}>
+                                                          <Table.Td>
+                                                            <Text size="xs" c="dimmed">
+                                                              {ev.ts ? dayjs(String(ev.ts)).format('MM/DD HH:mm:ss') : '—'}
+                                                            </Text>
+                                                          </Table.Td>
+                                                          <Table.Td>
+                                                            <Text size="xs" ff="monospace">
+                                                              {[ev.user, ev.ip].filter(Boolean).join(' · ') || '—'}
+                                                            </Text>
+                                                          </Table.Td>
+                                                          <Table.Td>
+                                                            <Code>
+                                                              {String(
+                                                                ev.answer ??
+                                                                  (Array.isArray(ev.ports)
+                                                                    ? `ports: ${(ev.ports as number[]).join(', ')}`
+                                                                    : ev.wrong_count
+                                                                      ? `错答 ${ev.wrong_count} 次`
+                                                                      : JSON.stringify(ev))
+                                                              )}
+                                                            </Code>
+                                                          </Table.Td>
+                                                        </Table.Tr>
+                                                      ))}
+                                                    </Table.Tbody>
+                                                  </Table>
+                                                </ScrollArea>
+                                              </div>
+                                            )}
 
                                           <div>
                                             <SectionTitle icon={mdiTimerSandComplete} text="交互埋点" />
@@ -1624,6 +1734,7 @@ const SETTING_META: Record<string, { label: string; hint: string; unit?: string 
   'rules.d01c.enabled': { label: 'D01c 零交互直提 & 极速秒杀', hint: '未查看题目/未下载附件即通过静态题，或看题后极短时间秒杀' },
   'rules.d01c.score': { label: 'D01c 风险分', hint: '命中后写入告警的风险分', unit: '0-100' },
   'rules.d01c.min_solve_seconds': { label: 'D01c 极速秒杀阈值', hint: '首次看题到 AC 低于此秒数触发可疑告警（0 表示关闭）', unit: '秒' },
+  'rules.d01c.min_score_for_fast': { label: 'D01c 极速秒杀最低题分', hint: '初始分值低于此值的签到/热身题跳过极速秒杀检测（0 对全题生效）', unit: '分' },
   'rules.d04.enabled': { label: 'D04 高频错答爆破', hint: '窗口内错答超限告警并向选手推送小弹窗警告' },
   'rules.d04.score': { label: 'D04 风险分', hint: '命中后写入告警的风险分', unit: '0-100' },
   'rules.d04.per_challenge_wrong_threshold': { label: 'D04 单题错答触发次数', hint: '窗口内对同一道题错答多少次触发警告', unit: '次' },

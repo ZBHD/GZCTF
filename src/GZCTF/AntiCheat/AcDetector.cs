@@ -400,26 +400,35 @@ public sealed class AcDetector(
                 else
                 {
                     var minSeconds = cfg.Int("rules.d01c.min_solve_seconds", 5);
+                    var minScore = cfg.Int("rules.d01c.min_score_for_fast", 100);
                     var elapsed = (sub.SubmitTimeUtc.UtcDateTime - DateTime.SpecifyKind(firstTs.Value, DateTimeKind.Utc)).TotalSeconds;
                     if (minSeconds > 0 && elapsed >= 0 && elapsed < minSeconds)
                     {
-                        raised.Add(await RaiseAsync(sub.GameId, AcRules.D01CFast, "yellow", 60,
-                            sub.TeamId, sub.ChallengeId,
-                            $"队伍 {ctx.Team} 在查看题目后仅 {elapsed:F1} 秒即通过静态题 {ctx.Challenge}",
-                            new JsonObject
-                            {
-                                ["challenge_id"] = sub.ChallengeId,
-                                ["elapsed_seconds"] = Math.Round(elapsed, 2),
-                                ["min_solve_seconds"] = minSeconds,
-                                ["submission_id"] = sub.Id,
-                                ["team"] = ctx.Team,
-                                ["user"] = ctx.User,
-                                ["user_id"] = sub.UserId.ToString(),
-                                ["ip"] = ctx.Ip,
-                                ["ua"] = ctx.Ua,
-                                ["challenge"] = ctx.Challenge,
-                                ["answer"] = sub.Answer
-                            }, token));
+                        var origScore = minScore > 0
+                            ? await store.ScalarAsync<int>(
+                                """SELECT COALESCE("OriginalScore", 0) FROM "GameChallenges" WHERE "Id" = @c""",
+                                token, ("c", sub.ChallengeId))
+                            : int.MaxValue;
+
+                        if (minScore <= 0 || origScore >= minScore)
+                            raised.Add(await RaiseAsync(sub.GameId, AcRules.D01CFast, "yellow", 60,
+                                sub.TeamId, sub.ChallengeId,
+                                $"队伍 {ctx.Team} 在查看题目后仅 {elapsed:F1} 秒即通过静态题 {ctx.Challenge}",
+                                new JsonObject
+                                {
+                                    ["challenge_id"] = sub.ChallengeId,
+                                    ["elapsed_seconds"] = Math.Round(elapsed, 2),
+                                    ["min_solve_seconds"] = minSeconds,
+                                    ["original_score"] = origScore,
+                                    ["submission_id"] = sub.Id,
+                                    ["team"] = ctx.Team,
+                                    ["user"] = ctx.User,
+                                    ["user_id"] = sub.UserId.ToString(),
+                                    ["ip"] = ctx.Ip,
+                                    ["ua"] = ctx.Ua,
+                                    ["challenge"] = ctx.Challenge,
+                                    ["answer"] = sub.Answer
+                                }, token));
                     }
                 }
             }

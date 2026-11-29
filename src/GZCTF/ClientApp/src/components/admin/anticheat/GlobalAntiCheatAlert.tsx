@@ -53,7 +53,17 @@ export const GlobalAntiCheatAlert: FC = () => {
 
   useEffect(() => {
     loadSummary()
-  }, [loadSummary])
+    if (!isMonitor) return
+    const onChanged = () => {
+      loadSummary()
+    }
+    window.addEventListener('ac:alerts-changed', onChanged)
+    const timer = window.setInterval(loadSummary, 20000)
+    return () => {
+      window.removeEventListener('ac:alerts-changed', onChanged)
+      window.clearInterval(timer)
+    }
+  }, [loadSummary, isMonitor])
 
   useEffect(() => {
     if (!isMonitor) return
@@ -69,6 +79,7 @@ export const GlobalAntiCheatAlert: FC = () => {
       setPending((prev) => prev + 1)
       if (alert.quarantined) setQuarantinedCount((prev) => prev + 1)
       setLatestGameId(alert.gameId)
+      window.dispatchEvent(new CustomEvent('ac:alert-raised', { detail: alert }))
 
       showNotification({
         id: `ac-global-${alert.id}`,

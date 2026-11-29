@@ -150,6 +150,7 @@ INSERT INTO ac.setting (key, value) VALUES
     ('rules.d01c.enabled', 'true'::jsonb),
     ('rules.d01c.score', '87'::jsonb),
     ('rules.d01c.min_solve_seconds', '5'::jsonb),
+    ('rules.d01c.min_score_for_fast', '100'::jsonb),
     ('rules.d04.enabled', 'true'::jsonb),
     ('rules.d04.score', '45'::jsonb),
     ('rules.d04.wrong_threshold', '20'::jsonb),

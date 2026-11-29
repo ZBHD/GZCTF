@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using GZCTF.Models.Data;
+using GZCTF.Repositories.Interface;
 using GZCTF.Utils;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,7 +10,11 @@ namespace GZCTF.AntiCheat;
 /// <summary>
 /// 处置执行与查询。所有动作都先抓 before_state 写进 ac.action，支持回滚、批量与双边连坐处置。
 /// </summary>
-public sealed class AcEnforcement(AppDbContext db, AcStore store, AcQuarantineService quarantine)
+public sealed class AcEnforcement(
+    AppDbContext db,
+    AcStore store,
+    AcQuarantineService quarantine,
+    IGameNoticeRepository noticeRepository)
 {
     public sealed record AlertQueryResult(int Total, int Pending, int QuarantinedCount, List<AcAlertRow> Items);
 
@@ -171,7 +176,8 @@ public sealed class AcEnforcement(AppDbContext db, AcStore store, AcQuarantineSe
     }
 
     public async Task<string> HandleAsync(long alertId, string action, string reason, string actor,
-        Guid[]? userIds = null, bool includeSourceTeam = false, CancellationToken token = default)
+        Guid[]? userIds = null, bool includeSourceTeam = false, bool broadcastNotice = false,
+        CancellationToken token = default)
     {
         if (!AcActions.All.Contains(action))
             throw new ArgumentException($"unknown action: {action}", nameof(action));
@@ -340,8 +346,19 @@ public sealed class AcEnforcement(AppDbContext db, AcStore store, AcQuarantineSe
         {
             ["action"] = action,
             ["reason"] = reason,
-            ["include_source_team"] = includeSourceTeam
+            ["include_source_team"] = includeSourceTeam,
+            ["broadcast_notice"] = broadcastNotice
         };
+
+        if (broadcastNotice && action is not (AcActions.Ignore or AcActions.Release))
+        {
+            await noticeRepository.AddNotice(new GameNotice
+            {
+                GameId = gameId,
+                Type = NoticeType.Normal,
+                Values = [$"【反作弊通报】{resolution}"]
+            }, token);
+        }
 
         await store.ExecAsync("""
                               INSERT INTO ac.action (alert_id, actor, action, before_state, after_state)
@@ -365,7 +382,7 @@ public sealed class AcEnforcement(AppDbContext db, AcStore store, AcQuarantineSe
     }
 
     public async Task<JsonObject> BatchHandleAsync(long[] alertIds, string action, string reason, string actor,
-        bool includeSourceTeam = false, CancellationToken token = default)
+        bool includeSourceTeam = false, bool broadcastNotice = false, CancellationToken token = default)
     {
         var succeeded = new JsonArray();
         var failed = new JsonArray();
@@ -374,7 +391,7 @@ public sealed class AcEnforcement(AppDbContext db, AcStore store, AcQuarantineSe
         {
             try
             {
-                var res = await HandleAsync(id, action, reason, actor, null, includeSourceTeam, token);
+                var res = await HandleAsync(id, action, reason, actor, null, includeSourceTeam, broadcastNotice, token);
                 succeeded.Add(new JsonObject { ["id"] = id, ["resolution"] = res });
             }
             catch (Exception e)
@@ -646,8 +663,8 @@ public sealed class AcEnforcement(AppDbContext db, AcStore store, AcQuarantineSe
         {
             AcActions.Quarantine => $"{who} 已进入风控隔离状态，前端切换为核查等待页。依据 {alert.Rule}。原因：{why}",
             AcActions.Release => $"{who} 已解除风控隔离，恢复正常比赛。依据 {alert.Rule}。原因：{why}",
-            AcActions.Suspend => $"{who} 已停赛并移出排行榜。依据 {alert.Rule}（{alert.Title}）。原因：{why}",
-            AcActions.LockTeam => $"{who} 队伍已被锁定（无法启动新容器 / 继续提交）。依据 {alert.Rule}。原因：{why}",
+            AcActions.Suspend => $"{who} 已停赛并移出排行榜。依据 {alert.Rule}。原因：{why}",
+            AcActions.LockTeam => $"{who} 队伍已被锁定。依据 {alert.Rule}。原因：{why}",
             AcActions.MarkCheat => $"{who} 该次提交已标记为作弊。依据 {alert.Rule}。原因：{why}",
             AcActions.Warn => $"已向 {who} 发送站内警告弹窗，成绩暂不处理。依据 {alert.Rule}。原因：{why}",
             AcActions.Restore => $"{who} 的处置已撤销，状态恢复。依据 {alert.Rule}。原因：{why}",

@@ -22,13 +22,15 @@ public sealed class AcController(
         string? Reason,
         Guid? UserId,
         Guid[]? UserIds = null,
-        bool IncludeSourceTeam = false);
+        bool IncludeSourceTeam = false,
+        bool BroadcastNotice = false);
 
     public sealed record BatchHandleModel(
         long[] AlertIds,
         string Action,
         string? Reason,
-        bool IncludeSourceTeam = false);
+        bool IncludeSourceTeam = false,
+        bool BroadcastNotice = false);
 
     public sealed record WhitelistCreateModel(int GameId, string Kind, string Target, string? Note);
 
@@ -109,7 +111,7 @@ public sealed class AcController(
                     : null;
 
             var resolution = await enforcement.HandleAsync(id, model.Action, model.Reason ?? "", Actor,
-                userIds, model.IncludeSourceTeam, token);
+                userIds, model.IncludeSourceTeam, model.BroadcastNotice, token);
             var alert = await enforcement.GetAsync(id, token);
             return Ok(new { resolution, alert });
         }
@@ -137,7 +139,7 @@ public sealed class AcController(
             return BadRequest(new { message = "批量处置必须填写原因" });
 
         var result = await enforcement.BatchHandleAsync(model.AlertIds, model.Action, model.Reason ?? "", Actor,
-            model.IncludeSourceTeam, token);
+            model.IncludeSourceTeam, model.BroadcastNotice, token);
         return Ok(result);
     }
 

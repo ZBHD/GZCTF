@@ -271,6 +271,7 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
   const [action, setAction] = useState<string>('suspend')
   const [targetUsers, setTargetUsers] = useState<string[]>([])
   const [includeSourceTeam, setIncludeSourceTeam] = useState(false)
+  const [broadcastNotice, setBroadcastNotice] = useState(false)
   const [reason, setReason] = useState('')
   const [opened, { open, close }] = useDisclosure(false)
   const [busy, setBusy] = useState(false)
@@ -417,6 +418,7 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
     setAction(presetAction ?? (row.rule === 'D04' ? 'warn' : 'suspend'))
     setTargetUsers(presetUsers ?? [])
     setIncludeSourceTeam(false)
+    setBroadcastNotice(false)
     setReason('')
     open()
   }
@@ -428,6 +430,7 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
     setAction(presetAction)
     setTargetUsers([])
     setIncludeSourceTeam(false)
+    setBroadcastNotice(false)
     setReason('')
     open()
   }
@@ -441,6 +444,7 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
           action,
           reason,
           includeSourceTeam,
+          broadcastNotice,
         })
         if (!r.ok) {
           showNotification({ color: 'red', title: '批量处置失败', message: (r.data as any)?.message ?? `HTTP ${r.status}` })
@@ -466,6 +470,7 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
         reason,
         userIds: action === 'lock_user' ? targetUsers : null,
         includeSourceTeam,
+        broadcastNotice,
       })
       if (!r.ok) {
         showNotification({ color: 'red', title: '处置失败', message: (r.data as any)?.message ?? `HTTP ${r.status}` })
@@ -1516,9 +1521,17 @@ export const AnticheatPanel: FC<{ gameId: number; mode?: 'alerts' | 'settings' }
 
           {(batchMode || hasSourceTeam) && action !== 'lock_user' && action !== 'mark_cheat' && (
             <Checkbox
-              label="双边连坐：同时对源队伍（Flag 泄漏方）执行相同处置"
+              label="同时处置源队伍"
               checked={includeSourceTeam}
               onChange={(e) => setIncludeSourceTeam(e.currentTarget.checked)}
+            />
+          )}
+
+          {action !== 'ignore' && action !== 'release' && (
+            <Checkbox
+              label="同步发布全场公告"
+              checked={broadcastNotice}
+              onChange={(e) => setBroadcastNotice(e.currentTarget.checked)}
             />
           )}
 
